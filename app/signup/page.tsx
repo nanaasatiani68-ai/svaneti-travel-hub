@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/app/lib/supabase";
@@ -13,6 +13,53 @@ export default function SignupPage() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+
+  const [legalLoading, setLegalLoading] = useState(true);
+  const [legalError, setLegalError] = useState("");
+
+  const [legalVersions, setLegalVersions] =
+    useState<Record<string, string>>({});
+
+  useEffect(() => {
+    async function loadLegalDocuments() {
+      try {
+        const { data, error } = await supabase.rpc(
+          "get_current_legal_documents"
+        );
+
+        if (error) throw error;
+
+        const versions: Record<string, string> = {};
+
+        for (const doc of data ?? []) {
+          if (
+            doc.document_type === "terms" ||
+            doc.document_type === "privacy"
+          ) {
+            if (doc.document_version !== "1.0") {
+              throw new Error("Unsupported document version");
+            }
+
+            versions[doc.document_type] =
+              doc.document_version;
+          }
+        }
+
+        setLegalVersions(versions);
+      } catch {
+        setLegalError(
+          "სამართლებრივი პირობების ჩატვირთვა ვერ მოხერხდა. განაახლე გვერდი."
+        );
+      } finally {
+        setLegalLoading(false);
+      }
+    }
+
+    void loadLegalDocuments();
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -44,6 +91,37 @@ export default function SignupPage() {
       return;
     }
 
+    if (legalLoading || legalError) {
+      setErrorMessage(
+        "სამართლებრივი პირობები ვერ შემოწმდა."
+      );
+      return;
+    }
+
+    if (legalVersions.terms && !acceptTerms) {
+      setErrorMessage(
+        "უნდა დაეთანხმო გამოყენების პირობებს."
+      );
+      return;
+    }
+
+    if (legalVersions.privacy && !acceptPrivacy) {
+      setErrorMessage(
+        "უნდა გაეცნო კონფიდენციალურობის პოლიტიკას."
+      );
+      return;
+    }
+
+    const legalAcceptances: Record<string, string> = {};
+
+    if (legalVersions.terms && acceptTerms) {
+      legalAcceptances.terms = legalVersions.terms;
+    }
+
+    if (legalVersions.privacy && acceptPrivacy) {
+      legalAcceptances.privacy = legalVersions.privacy;
+    }
+
     setLoading(true);
 
     const { data, error } = await supabase.auth.signUp({
@@ -53,6 +131,7 @@ export default function SignupPage() {
         data: {
           full_name: fullName.trim(),
           phone: phone.trim() || null,
+          legal_acceptances: legalAcceptances,
         },
       },
     });
@@ -80,6 +159,8 @@ export default function SignupPage() {
     setPhone("");
     setPassword("");
     setConfirmPassword("");
+    setAcceptTerms(false);
+    setAcceptPrivacy(false);
   }
 
   return (
@@ -191,9 +272,104 @@ export default function SignupPage() {
             />
           </label>
 
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+
+            <h2 className="text-sm font-black text-slate-900">
+              პლატფორმის წესები / Legal Terms
+            </h2>
+
+            {legalLoading && (
+              <p className="text-sm text-slate-500">
+                პირობები იტვირთება...
+              </p>
+            )}
+
+            {legalError && (
+              <p className="text-sm font-bold text-red-600">
+                {legalError}
+              </p>
+            )}
+
+            <div className="flex items-start gap-3">
+              <input
+                id="accept-terms"
+                type="checkbox"
+                checked={acceptTerms}
+                required={Boolean(legalVersions.terms)}
+                disabled={!legalVersions.terms}
+                onChange={(event) =>
+                  setAcceptTerms(event.target.checked)
+                }
+                className="mt-1 h-5 w-5 accent-cyan-600"
+              />
+
+              <label
+                htmlFor="accept-terms"
+                className="text-sm text-slate-700"
+              >
+                ვეთანხმები{" "}
+                <Link
+                  href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-cyan-700 underline"
+                >
+                  გამოყენების პირობებს
+                </Link>
+                .
+              </label>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <input
+                id="accept-privacy"
+                type="checkbox"
+                checked={acceptPrivacy}
+                required={Boolean(legalVersions.privacy)}
+                disabled={!legalVersions.privacy}
+                onChange={(event) =>
+                  setAcceptPrivacy(event.target.checked)
+                }
+                className="mt-1 h-5 w-5 accent-cyan-600"
+              />
+
+              <label
+                htmlFor="accept-privacy"
+                className="text-sm text-slate-700"
+              >
+                გავეცანი{" "}
+                <Link
+                  href="/privacy-policy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-cyan-700 underline"
+                >
+                  კონფიდენციალურობის პოლიტიკას
+                </Link>
+                .
+              </label>
+            </div>
+
+            {!legalLoading &&
+              !legalError &&
+              !legalVersions.terms &&
+              !legalVersions.privacy && (
+                <p className="text-xs text-slate-500">
+                  სამართლებრივი დოკუმენტები ჯერ სამუშაო ვერსიაა.
+                </p>
+              )}
+
+          </div>
+
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              legalLoading ||
+              Boolean(legalError) ||
+              (Boolean(legalVersions.terms) && !acceptTerms) ||
+              (Boolean(legalVersions.privacy) && !acceptPrivacy)
+            }
             className="w-full rounded-2xl bg-cyan-600 px-6 py-4 text-lg font-bold text-white shadow-lg transition hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? "რეგისტრაცია მიმდინარეობს..." : "რეგისტრაცია"}
