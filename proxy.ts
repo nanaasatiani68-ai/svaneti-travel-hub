@@ -145,6 +145,24 @@ export async function proxy(request: NextRequest) {
         return denyAccess(403, "Access denied");
       }
 
+      if (data?.claims?.aal !== "aal2") {
+        if (
+          request.method !== "GET" &&
+          request.method !== "HEAD"
+        ) {
+          return denyAccess(
+            403,
+            "Two-factor authentication required"
+          );
+        }
+
+        return finalize(
+          NextResponse.redirect(
+            new URL("/admin-mfa", request.url)
+          )
+        );
+      }
+
       const directorOnlyRoutes = [
         "/admin-v2/analytics",
         "/admin-v2/users",

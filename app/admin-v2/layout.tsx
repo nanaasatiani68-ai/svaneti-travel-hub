@@ -45,5 +45,16 @@ export default async function AdminV2Layout({
     redirect("/dashboard");
   }
 
+  const { data: claimsData, error: claimsError } =
+    await supabase.auth.getClaims();
+
+  if (
+    claimsError ||
+    claimsData?.claims?.sub !== user.id ||
+    claimsData?.claims?.aal !== "aal2"
+  ) {
+    redirect("/admin-mfa");
+  }
+
   return <AdminLayoutClient>{children}</AdminLayoutClient>;
 }

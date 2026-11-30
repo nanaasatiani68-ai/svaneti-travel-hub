@@ -3,7 +3,9 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export async function requireTourAdminClient() {
+export async function requireTourAdminClient(
+  requireMfa = true
+) {
   const supabase = await createClient();
 
   const {
@@ -40,6 +42,21 @@ export async function requireTourAdminClient() {
     )
   ) {
     redirect("/dashboard");
+  }
+
+  if (requireMfa) {
+    const {
+      data: claimsData,
+      error: claimsError,
+    } = await supabase.auth.getClaims();
+
+    if (
+      claimsError ||
+      claimsData?.claims?.sub !== user.id ||
+      claimsData?.claims?.aal !== "aal2"
+    ) {
+      redirect("/admin-mfa");
+    }
   }
 
   return supabase;
