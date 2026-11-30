@@ -32,6 +32,12 @@ type MenuItem = {
 const menuItems: MenuItem[] = [
   { name: "Dashboard", href: "/admin-v2", icon: "🏠" },
   {
+    name: "Security Activity Log",
+    href: "/admin-v2/analytics/security-log",
+    icon: "🛡️",
+    directorOnly: true,
+  },
+  {
     name: "Analytics",
     href: "/admin-v2/analytics",
     icon: "📊",
