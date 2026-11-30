@@ -26,7 +26,7 @@ export async function proxy(request: NextRequest) {
     matchesRoute(pathname, "/dashboard");
 
   const isProtectedRoute =
-    isAdminRoute || isDashboardRoute || matchesRoute(pathname, "/profile");
+    isAdminRoute || isDashboardRoute || matchesRoute(pathname, "/profile") || matchesRoute(pathname, "/admin-mfa");
 
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL;
