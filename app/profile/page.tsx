@@ -63,40 +63,29 @@ export default function ProfilePage() {
 
   const getAuthenticatedUser = useCallback(async () => {
     const {
-      data: sessionData,
-      error: sessionError,
-    } = await supabase.auth.getSession();
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
 
-    if (sessionError) {
-      console.error("Profile session error:", sessionError);
+    if (error || !user) {
+      return null;
     }
 
-    let user = sessionData.session?.user ?? null;
+    const {
+      data: accessProfile,
+      error: accessError,
+    } = await supabase
+      .from("profiles")
+      .select("is_active")
+      .eq("id", user.id)
+      .maybeSingle();
 
-    if (!user) {
-      const {
-        data: userData,
-        error: userError,
-      } = await supabase.auth.getUser();
-
-      if (userError) {
-        console.error("Profile user error:", userError);
-      }
-
-      user = userData.user;
-    }
-
-    if (!user) {
-      const {
-        data: refreshData,
-        error: refreshError,
-      } = await supabase.auth.refreshSession();
-
-      if (refreshError) {
-        console.error("Profile refresh error:", refreshError);
-      }
-
-      user = refreshData.user ?? null;
+    if (
+      accessError ||
+      !accessProfile ||
+      accessProfile.is_active !== true
+    ) {
+      return null;
     }
 
     return user;
@@ -241,7 +230,12 @@ export default function ProfilePage() {
       return null;
     }
 
-    if (!currentUserId) {
+    const verifiedUser = await getAuthenticatedUser();
+
+    if (
+      !verifiedUser ||
+      verifiedUser.id !== currentUserId
+    ) {
       setMessage(
         "ფოტოს ასატვირთად საჭიროა ავტორიზაცია."
       );
@@ -330,7 +324,12 @@ export default function ProfilePage() {
   }
 
   async function removeAvatar() {
-    if (!currentUserId) {
+    const verifiedUser = await getAuthenticatedUser();
+
+    if (
+      !verifiedUser ||
+      verifiedUser.id !== currentUserId
+    ) {
       return;
     }
 
@@ -417,7 +416,7 @@ export default function ProfilePage() {
 
     const user = await getAuthenticatedUser();
 
-    if (!user) {
+    if (!user || user.id !== currentUserId) {
       setMessage(
         "პროფილის შესანახად საჭიროა ავტორიზაცია."
       );
