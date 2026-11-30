@@ -5,6 +5,7 @@ import {
   ReactNode,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import Link from "next/link";
@@ -48,6 +49,13 @@ export default function BookHotelPage() {
   const [guests, setGuests] = useState(1);
   const [roomsCount, setRoomsCount] = useState(1);
   const [notes, setNotes] = useState("");
+
+  const requestRef = useRef<{
+    signature: string;
+    key: string;
+  } | null>(null);
+
+  const submittingRef = useRef(false);
 
   const today = getLocalToday();
 
@@ -219,7 +227,7 @@ export default function BookHotelPage() {
   ) {
     event.preventDefault();
 
-    if (submitting) {
+    if (submitting || submittingRef.current) {
       return;
     }
 
@@ -317,6 +325,7 @@ export default function BookHotelPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
 
     try {
@@ -325,34 +334,63 @@ export default function BookHotelPage() {
         error: sessionError,
       } = await supabase.auth.getSession();
 
-      if (sessionError) {
-        console.error(
-          "Session loading error:",
-          sessionError
+      if (sessionError || !session?.access_token) {
+        throw new Error(
+          "გაიარე ავტორიზაცია. / Please sign in."
         );
       }
 
-      const { error } = await supabase
-        .from("hotel_bookings")
-        .insert({
-          hotel_id: hotel.id,
-          user_id: session?.user?.id ?? null,
-          guest_name: guestName.trim(),
-          guest_email: guestEmail.trim(),
-          guest_phone: guestPhone.trim(),
-          check_in_date: checkInDate,
-          check_out_date: checkOutDate,
-          guests,
-          rooms_count: roomsCount,
-          nights,
-          total_price: totalPrice,
-          notes: notes.trim() || null,
-          status: "pending",
-        });
+      const payload = {
+        kind: "hotel",
+        serviceId: hotel.id,
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim(),
+        guestPhone: guestPhone.trim(),
+        checkInDate,
+        checkOutDate,
+        guests,
+        roomsCount,
+        expectedPrice: totalPrice,
+        notes: notes.trim(),
+      };
 
-      if (error) {
-        throw error;
+      const signature = JSON.stringify({
+        userId: session.user.id,
+        payload,
+      });
+
+      if (requestRef.current?.signature !== signature) {
+        requestRef.current = {
+          signature,
+          key: crypto.randomUUID(),
+        };
       }
+
+      const response = await fetch(
+        "/api/service-bookings/create",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+            "Idempotency-Key": requestRef.current.key,
+          },
+          body: JSON.stringify(payload),
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || result.success !== true) {
+        throw new Error(
+          typeof result.error === "string"
+            ? result.error
+            : "Booking failed."
+        );
+      }
+
+      requestRef.current = null;
 
       setSuccessMessage(
         "დაჯავშნის მოთხოვნა წარმატებით გაიგზავნა. სასტუმროს წარმომადგენელი დაგიკავშირდება ტელეფონზე ან ელფოსტაზე."
@@ -383,6 +421,7 @@ export default function BookHotelPage() {
         `დაჯავშნის მოთხოვნა ვერ გაიგზავნა: ${message}`
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -962,15 +1001,12 @@ function PriceRow({
 }
 
 function getLocalToday() {
-  const now = new Date();
-  const timezoneOffset =
-    now.getTimezoneOffset() * 60_000;
-
-  return new Date(
-    now.getTime() - timezoneOffset
-  )
-    .toISOString()
-    .split("T")[0];
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 function getNextDate(value: string) {

@@ -5,6 +5,7 @@ import {
   ReactNode,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import Link from "next/link";
@@ -71,6 +72,13 @@ export default function BookTransferPage() {
   const [dropoffAddress, setDropoffAddress] =
     useState("");
   const [notes, setNotes] = useState("");
+
+  const requestRef = useRef<{
+    signature: string;
+    key: string;
+  } | null>(null);
+
+  const submittingRef = useRef(false);
 
   const today = getLocalToday();
 
@@ -288,7 +296,7 @@ export default function BookTransferPage() {
   ) {
     event.preventDefault();
 
-    if (submitting) {
+    if (submitting || submittingRef.current) {
       return;
     }
 
@@ -408,6 +416,7 @@ export default function BookTransferPage() {
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
 
     try {
@@ -416,52 +425,74 @@ export default function BookTransferPage() {
         error: sessionError,
       } = await supabase.auth.getSession();
 
-      if (sessionError) {
-        console.error(
-          "Session loading error:",
-          sessionError
+      if (sessionError || !session?.access_token) {
+        throw new Error(
+          "გაიარე ავტორიზაცია. / Please sign in."
         );
       }
 
-      const { error } = await supabase
-        .from("transfer_bookings")
-        .insert({
-          transfer_id: transfer.id,
-          user_id: session?.user?.id ?? null,
-          guest_name: guestName.trim(),
-          guest_email: guestEmail.trim(),
-          guest_phone: guestPhone.trim(),
-          travel_date: travelDate,
-          travel_time: travelTime,
-          passengers,
-          pickup_address:
-            pickupAddress.trim(),
-          dropoff_address:
-            dropoffAddress.trim(),
-          total_price: totalPrice,
-          price_type:
-            transfer.price_type || "fixed",
-          listed_price:
-            transfer.price === null ||
-            transfer.price === undefined
-              ? null
-              : Number(transfer.price),
-          is_return_transfer: isReturnTransfer,
-          return_date:
-            isReturnTransfer && returnDate && returnTime
-              ? new Date(
-                  `${returnDate}T${returnTime}:00`
-                ).toISOString()
-              : null,
-          flight_number: flightNumber.trim() || null,
-          child_seat: childSeat,
-          notes: notes.trim() || null,
-          status: "pending",
-        });
+      const payload = {
+        kind: "transfer",
+        serviceId: transfer.id,
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim(),
+        guestPhone: guestPhone.trim(),
+        travelDate,
+        travelTime,
+        passengers,
+        pickupAddress: pickupAddress.trim(),
+        dropoffAddress: dropoffAddress.trim(),
+        isReturnTransfer,
+        returnDate,
+        returnTime,
+        flightNumber: flightNumber.trim(),
+        childSeat,
+        priceType: transfer.price_type || "fixed",
+        listedPrice:
+          transfer.price == null
+            ? null
+            : Number(transfer.price),
+        expectedPrice: totalPrice,
+        notes: notes.trim(),
+      };
 
-      if (error) {
-        throw error;
+      const signature = JSON.stringify({
+        userId: session.user.id,
+        payload,
+      });
+
+      if (requestRef.current?.signature !== signature) {
+        requestRef.current = {
+          signature,
+          key: crypto.randomUUID(),
+        };
       }
+
+      const response = await fetch(
+        "/api/service-bookings/create",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+            "Idempotency-Key": requestRef.current.key,
+          },
+          body: JSON.stringify(payload),
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || result.success !== true) {
+        throw new Error(
+          typeof result.error === "string"
+            ? result.error
+            : "Booking failed."
+        );
+      }
+
+      requestRef.current = null;
 
       setSuccessMessage(
         c.successMessage
@@ -504,6 +535,7 @@ export default function BookTransferPage() {
         `ტრანსფერის მოთხოვნა ვერ გაიგზავნა: ${message}`
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -1327,15 +1359,12 @@ function formatTransferPrice(
 }
 
 function getLocalToday() {
-  const now = new Date();
-  const timezoneOffset =
-    now.getTimezoneOffset() * 60_000;
-
-  return new Date(
-    now.getTime() - timezoneOffset
-  )
-    .toISOString()
-    .split("T")[0];
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tbilisi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
 function normalizePositiveInteger(
