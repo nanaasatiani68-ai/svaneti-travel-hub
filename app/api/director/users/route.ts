@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     if (usersError) {
       console.error("Auth users loading error:", usersError);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ”áƒ‘áƒ˜áƒ¡ áƒ©áƒáƒ¢áƒ•áƒ˜áƒ áƒ—áƒ•áƒ áƒ•áƒ”áƒ  áƒ›áƒáƒ®áƒ”áƒ áƒ®áƒ“áƒ.",
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
       if (profilesError) {
         console.error("Profiles loading error:", profilesError);
 
-        return NextResponse.json(
+        return privateJson(
           {
             success: false,
             error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ”áƒ‘áƒ˜áƒ¡ áƒžáƒ áƒáƒ¤áƒ˜áƒšáƒ”áƒ‘áƒ˜ áƒ•áƒ”áƒ  áƒ©áƒáƒ˜áƒ¢áƒ•áƒ˜áƒ áƒ—áƒ.",
@@ -127,7 +127,7 @@ export async function GET(request: NextRequest) {
         );
       });
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         users,
@@ -138,7 +138,7 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Director users GET error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -166,7 +166,7 @@ export async function PATCH(request: NextRequest) {
     try {
       body = (await request.json()) as PatchBody;
     } catch {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ—áƒ®áƒáƒ•áƒœáƒ˜áƒ¡ áƒ›áƒáƒœáƒáƒªáƒ”áƒ›áƒ”áƒ‘áƒ˜ áƒáƒ áƒáƒ¡áƒ¬áƒáƒ áƒ˜áƒ.",
@@ -175,11 +175,11 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const userId = String(body.userId || "").trim();
-    const action = body.action;
+    const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
+    const action = body?.action;
 
     if (!userId || (action !== "block" && action !== "unblock")) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ˜áƒ¡ ID áƒáƒœ áƒ›áƒáƒ¥áƒ›áƒ”áƒ“áƒ”áƒ‘áƒ áƒáƒ áƒáƒ¡áƒ¬áƒáƒ áƒ˜áƒ.",
@@ -206,7 +206,7 @@ export async function PATCH(request: NextRequest) {
     if (updateError) {
       console.error("User block update error:", updateError);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: `áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ˜áƒ¡ áƒ¡áƒ¢áƒáƒ¢áƒ£áƒ¡áƒ˜áƒ¡ áƒ¨áƒ”áƒªáƒ•áƒšáƒ áƒ•áƒ”áƒ  áƒ›áƒáƒ®áƒ”áƒ áƒ®áƒ“áƒ: ${updateError.message}`,
@@ -215,7 +215,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         message:
@@ -228,7 +228,7 @@ export async function PATCH(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Director users PATCH error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -255,7 +255,7 @@ export async function DELETE(request: NextRequest) {
       request.nextUrl.searchParams.get("userId")?.trim() || "";
 
     if (!userId) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ˜áƒ¡ ID áƒáƒ  áƒáƒ áƒ˜áƒ¡ áƒ›áƒ˜áƒ—áƒ˜áƒ—áƒ”áƒ‘áƒ£áƒšáƒ˜.",
@@ -280,7 +280,7 @@ export async function DELETE(request: NextRequest) {
     if (deleteError) {
       console.error("Auth user deletion error:", deleteError);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -291,7 +291,7 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         message: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒ”áƒšáƒ˜ áƒ¬áƒáƒ áƒ›áƒáƒ¢áƒ”áƒ‘áƒ˜áƒ— áƒ¬áƒáƒ˜áƒ¨áƒáƒšáƒ.",
@@ -301,7 +301,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Director users DELETE error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -324,7 +324,7 @@ async function authenticateDirector(request: NextRequest) {
   if (!supabaseUrl || !serviceRoleKey) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒ¡áƒ”áƒ áƒ•áƒ”áƒ áƒ˜áƒ¡ áƒ™áƒáƒœáƒ¤áƒ˜áƒ’áƒ£áƒ áƒáƒªáƒ˜áƒ áƒáƒ áƒáƒ¡áƒ áƒ£áƒšáƒ˜áƒ.",
@@ -340,7 +340,7 @@ async function authenticateDirector(request: NextRequest) {
   if (!authorization?.startsWith("Bearer ")) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒáƒ•áƒ¢áƒáƒ áƒ˜áƒ–áƒáƒªáƒ˜áƒ áƒáƒ£áƒªáƒ˜áƒšáƒ”áƒ‘áƒ”áƒšáƒ˜áƒ.",
@@ -355,7 +355,7 @@ async function authenticateDirector(request: NextRequest) {
   if (!accessToken) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒáƒ•áƒ¢áƒáƒ áƒ˜áƒ–áƒáƒªáƒ˜áƒ˜áƒ¡ áƒ›áƒáƒœáƒáƒªáƒ”áƒ›áƒ”áƒ‘áƒ˜ áƒ•áƒ”áƒ  áƒ›áƒáƒ˜áƒ«áƒ”áƒ‘áƒœáƒ.",
@@ -386,7 +386,7 @@ async function authenticateDirector(request: NextRequest) {
 
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ˜áƒ¡ áƒáƒ•áƒ¢áƒáƒ áƒ˜áƒ–áƒáƒªáƒ˜áƒ áƒ•áƒ”áƒ  áƒ“áƒáƒ“áƒáƒ¡áƒ¢áƒ£áƒ áƒ“áƒ.",
@@ -403,16 +403,39 @@ async function authenticateDirector(request: NextRequest) {
     error: profileError,
   } = await supabaseAdmin
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", currentUser.id)
     .maybeSingle();
+
+  if (
+    !profileError &&
+    (
+      !profile ||
+      profile.is_active !== true ||
+      (
+        currentUser.banned_until &&
+        Date.parse(currentUser.banned_until) > Date.now()
+      )
+    )
+  ) {
+    return {
+      success: false as const,
+      response: privateJson(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
 
   if (profileError) {
     console.error("Director role loading error:", profileError);
 
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "Director-áƒ˜áƒ¡ áƒ áƒáƒšáƒ˜áƒ¡ áƒ¨áƒ”áƒ›áƒáƒ¬áƒ›áƒ”áƒ‘áƒ áƒ•áƒ”áƒ  áƒ›áƒáƒ®áƒ”áƒ áƒ®áƒ“áƒ.",
@@ -425,7 +448,7 @@ async function authenticateDirector(request: NextRequest) {
   if (normalizeRole(profile?.role || "user") !== "director") {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒáƒ› áƒ¤áƒ£áƒœáƒ¥áƒªáƒ˜áƒ˜áƒ¡ áƒ’áƒáƒ›áƒáƒ§áƒ”áƒœáƒ”áƒ‘áƒ áƒ›áƒ®áƒáƒšáƒáƒ“ Director-áƒ¡ áƒ¨áƒ”áƒ£áƒ«áƒšáƒ˜áƒ.",
@@ -450,7 +473,7 @@ async function verifyTargetIsManageable(
   if (targetUserId === currentUserId) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒ¡áƒáƒ™áƒ£áƒ—áƒáƒ áƒ˜ áƒáƒœáƒ’áƒáƒ áƒ˜áƒ¨áƒ˜áƒ¡ áƒ¨áƒ”áƒªáƒ•áƒšáƒ áƒáƒœ áƒ¬áƒáƒ¨áƒšáƒ áƒ¨áƒ”áƒ£áƒ«áƒšáƒ”áƒ‘áƒ”áƒšáƒ˜áƒ.",
@@ -474,7 +497,7 @@ async function verifyTargetIsManageable(
 
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒšáƒ˜áƒ¡ áƒ áƒáƒšáƒ˜áƒ¡ áƒ¨áƒ”áƒ›áƒáƒ¬áƒ›áƒ”áƒ‘áƒ áƒ•áƒ”áƒ  áƒ›áƒáƒ®áƒ”áƒ áƒ®áƒ“áƒ.",
@@ -487,7 +510,7 @@ async function verifyTargetIsManageable(
   if (normalizeRole(targetProfile?.role || "user") === "director") {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "Director-áƒ˜áƒ¡ áƒáƒœáƒ’áƒáƒ áƒ˜áƒ¨áƒ˜áƒ¡ áƒ¨áƒ”áƒªáƒ•áƒšáƒ áƒáƒœ áƒ¬áƒáƒ¨áƒšáƒ áƒ¨áƒ”áƒ£áƒ«áƒšáƒ”áƒ‘áƒ”áƒšáƒ˜áƒ.",
@@ -505,7 +528,7 @@ async function verifyTargetIsManageable(
   if (targetAuthError || !targetAuthUser.user) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "áƒ›áƒáƒ›áƒ®áƒ›áƒáƒ áƒ”áƒ‘áƒ”áƒšáƒ˜ áƒ•áƒ”áƒ  áƒ›áƒáƒ˜áƒ«áƒ”áƒ‘áƒœáƒ.",
@@ -534,3 +557,26 @@ function normalizeRole(role: string | null): UserRole {
   return "user";
 }
 
+
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
+}

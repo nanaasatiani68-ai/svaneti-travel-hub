@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     if (usersError) {
       console.error("Auth users loading error:", usersError);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
           profilesError
         );
 
-        return NextResponse.json(
+        return privateJson(
           {
             success: false,
             error:
@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
         );
       });
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         users,
@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
         ? error.message
         : "უცნობი შეცდომა დაფიქსირდა.";
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error: message,
@@ -201,7 +201,7 @@ export async function PATCH(request: NextRequest) {
       body =
         (await request.json()) as UpdateRoleBody;
     } catch {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მოთხოვნის მონაცემები არასწორია.",
@@ -213,13 +213,13 @@ export async function PATCH(request: NextRequest) {
     }
 
     const userId =
-      String(body.userId || "").trim();
+      typeof body?.userId === "string" ? body.userId.trim() : "";
 
     const nextRole =
-      normalizeRole(body.role || "user");
+      body?.role;
 
     if (!userId) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მომხმარებლის ID არ არის მითითებული.",
@@ -234,7 +234,7 @@ export async function PATCH(request: NextRequest) {
       nextRole !== "admin" &&
       nextRole !== "user"
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -247,7 +247,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (userId === currentUser.id) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -274,7 +274,7 @@ export async function PATCH(request: NextRequest) {
         targetProfileError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -290,7 +290,7 @@ export async function PATCH(request: NextRequest) {
       normalizeRole(targetProfile?.role || "user");
 
     if (currentTargetRole === "director") {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -318,7 +318,7 @@ export async function PATCH(request: NextRequest) {
         targetAuthUserError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მომხმარებელი ვერ მოიძებნა.",
@@ -349,7 +349,7 @@ export async function PATCH(request: NextRequest) {
         roleUpdateError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -361,7 +361,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         message:
@@ -384,7 +384,7 @@ export async function PATCH(request: NextRequest) {
         ? error.message
         : "უცნობი შეცდომა დაფიქსირდა.";
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error: message,
@@ -408,7 +408,7 @@ async function authenticateDirector(
   if (!supabaseUrl || !serviceRoleKey) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "სერვერის კონფიგურაცია არასრულია.",
@@ -426,7 +426,7 @@ async function authenticateDirector(
   if (!authorization?.startsWith("Bearer ")) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error: "ავტორიზაცია აუცილებელია.",
@@ -444,7 +444,7 @@ async function authenticateDirector(
   if (!accessToken) {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error:
@@ -483,7 +483,7 @@ async function authenticateDirector(
 
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error:
@@ -503,9 +503,32 @@ async function authenticateDirector(
     error: profileError,
   } = await supabaseAdmin
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", currentUser.id)
     .maybeSingle();
+
+  if (
+    !profileError &&
+    (
+      !profile ||
+      profile.is_active !== true ||
+      (
+        currentUser.banned_until &&
+        Date.parse(currentUser.banned_until) > Date.now()
+      )
+    )
+  ) {
+    return {
+      success: false as const,
+      response: privateJson(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
 
   if (profileError) {
     console.error(
@@ -515,7 +538,7 @@ async function authenticateDirector(
 
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error:
@@ -534,7 +557,7 @@ async function authenticateDirector(
   if (role !== "director") {
     return {
       success: false as const,
-      response: NextResponse.json(
+      response: privateJson(
         {
           success: false,
           error:
@@ -571,4 +594,26 @@ function normalizeRole(
   }
 
   return "user";
+}
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
 }
