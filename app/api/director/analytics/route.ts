@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
     if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
+      return privateJson(
         { success: false, error: "სერვერის კონფიგურაცია არასრულია." },
         { status: 500 }
       );
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const authorization = request.headers.get("authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return NextResponse.json(
+      return privateJson(
         { success: false, error: "ავტორიზაცია აუცილებელია." },
         { status: 401 }
       );
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     } = await supabaseAdmin.auth.getUser(accessToken);
 
     if (userError || !userData.user) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "Director-ის ავტორიზაცია ვერ დადასტურდა.",
@@ -61,12 +61,32 @@ export async function GET(request: NextRequest) {
       error: profileError,
     } = await supabaseAdmin
       .from("profiles")
-      .select("role")
+      .select("role, is_active")
       .eq("id", userData.user.id)
       .maybeSingle();
 
+    if (
+      !profileError &&
+      (
+        !profile ||
+        profile.is_active !== true ||
+        (
+          userData.user.banned_until &&
+          Date.parse(userData.user.banned_until) > Date.now()
+        )
+      )
+    ) {
+      return privateJson(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (profileError) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "Director-ის როლის შემოწმება ვერ მოხერხდა.",
@@ -76,7 +96,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (String(profile?.role || "").trim().toLowerCase() !== "director") {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ამ გვერდის ნახვა მხოლოდ Director-ს შეუძლია.",
@@ -99,7 +119,7 @@ export async function GET(request: NextRequest) {
     if (error) {
       console.error("Analytics loading error:", error);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: `სტატისტიკის ჩატვირთვა ვერ მოხერხდა: ${error.message}`,
@@ -131,7 +151,7 @@ export async function GET(request: NextRequest) {
       countryMap.set(country, (countryMap.get(country) || 0) + 1);
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         stats: {
@@ -150,7 +170,7 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Director analytics error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -178,4 +198,26 @@ function startOfDay(date: Date) {
   const result = new Date(date);
   result.setHours(0, 0, 0, 0);
   return result;
+}
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
 }

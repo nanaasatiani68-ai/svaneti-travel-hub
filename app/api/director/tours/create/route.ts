@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
     if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "სერვერის კონფიგურაცია არასრულია.",
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
       request.headers.get("authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ავტორიზაცია აუცილებელია.",
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     } = await supabaseAdmin.auth.getUser(accessToken);
 
     if (userError || !userData.user) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "Director-ის ავტორიზაცია ვერ დადასტურდა.",
@@ -104,12 +104,32 @@ export async function POST(request: NextRequest) {
       error: profileError,
     } = await supabaseAdmin
       .from("profiles")
-      .select("role")
+      .select("role, is_active")
       .eq("id", currentUser.id)
       .maybeSingle();
 
+    if (
+      !profileError &&
+      (
+        !profile ||
+        profile.is_active !== true ||
+        (
+          userData.user.banned_until &&
+          Date.parse(userData.user.banned_until) > Date.now()
+        )
+      )
+    ) {
+      return privateJson(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (profileError) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "Director-ის როლის შემოწმება ვერ მოხერხდა.",
@@ -126,7 +146,7 @@ export async function POST(request: NextRequest) {
       role !== "director" &&
       role !== "admin"
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -141,10 +161,28 @@ export async function POST(request: NextRequest) {
     try {
       body = (await request.json()) as CreateTourBody;
     } catch {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მოთხოვნის მონაცემები არასწორია.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      typeof body.title !== "string" ||
+      typeof body.description !== "string" ||
+      typeof body.location !== "string" ||
+      typeof body.contact_phone !== "string"
+    ) {
+      return privateJson(
+        {
+          success: false,
+          error: "Invalid tour data.",
         },
         { status: 400 }
       );
@@ -169,10 +207,10 @@ export async function POST(request: NextRequest) {
     const price =
       priceType === "negotiable"
         ? null
-        : Number(body.price);
+        : body.price === null || body.price === undefined || typeof body.price !== "number" ? NaN : body.price;
 
     if (!title || !description || !location || !contactPhone) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -188,7 +226,7 @@ export async function POST(request: NextRequest) {
         !Number.isFinite(price) ||
         price < 0)
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ტურის ფასი არასწორია.",
@@ -198,7 +236,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!/^\+\d{8,15}$/.test(contactPhone)) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -218,8 +256,8 @@ export async function POST(request: NextRequest) {
     const cancellationPolicy =
       body.cancellation_policy || "24_hours";
 
-    if (!(cancellationPolicy in cancellationFees)) {
-      return NextResponse.json(
+    if (!Object.prototype.hasOwnProperty.call(cancellationFees, cancellationPolicy)) {
+      return privateJson(
         {
           success: false,
           error: "???????? ????????? ????????.",
@@ -243,7 +281,7 @@ export async function POST(request: NextRequest) {
       maxPeople !== null &&
       (!Number.isInteger(maxPeople) || maxPeople < 1)
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -322,7 +360,7 @@ export async function POST(request: NextRequest) {
     if (insertError) {
       console.error("Director tour insert error:", insertError);
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: `ტურის შენახვა ვერ მოხერხდა: ${insertError.message}`,
@@ -331,7 +369,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         tourId: tour.id,
@@ -342,7 +380,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Director create tour error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -353,4 +391,27 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
 }

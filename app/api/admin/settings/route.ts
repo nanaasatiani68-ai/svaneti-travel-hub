@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -36,7 +37,7 @@ async function authorize(request: NextRequest) {
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_active")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -45,7 +46,15 @@ async function authorize(request: NextRequest) {
     return { error: "უფლებების შემოწმება ვერ მოხერხდა.", status: 500 };
   }
 
-  if (!profile || !["director", "admin"].includes(profile.role ?? "")) {
+  if (
+    !profile ||
+    profile.is_active !== true ||
+    String(profile.role || "").trim().toLowerCase() !== "director" ||
+    (
+      user.banned_until &&
+      Date.parse(user.banned_until) > Date.now()
+    )
+  ) {
     return { error: "ამ გვერდზე წვდომის უფლება არ გაქვს.", status: 403 };
   }
 
@@ -57,7 +66,7 @@ export async function GET(request: NextRequest) {
     const auth = await authorize(request);
 
     if ("error" in auth) {
-      return NextResponse.json(
+      return privateJson(
         { error: auth.error },
         { status: auth.status }
       );
@@ -72,17 +81,17 @@ export async function GET(request: NextRequest) {
     if (error) {
       console.error("Settings GET error:", error);
 
-      return NextResponse.json(
+      return privateJson(
         { error: "პარამეტრების ჩატვირთვა ვერ მოხერხდა." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ settings: data });
+    return privateJson({ settings: data });
   } catch (error) {
     console.error("Settings GET route error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       { error: "პარამეტრების ჩატვირთვა ვერ მოხერხდა." },
       { status: 500 }
     );
@@ -94,13 +103,20 @@ export async function PUT(request: NextRequest) {
     const auth = await authorize(request);
 
     if ("error" in auth) {
-      return NextResponse.json(
+      return privateJson(
         { error: auth.error },
         { status: auth.status }
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return privateJson(
+        { error: "Invalid request body." },
+        { status: 400 }
+      );
+    }
 
     const allowedFields = [
       "site_name",
@@ -157,7 +173,7 @@ export async function PUT(request: NextRequest) {
     }
 
     if (Object.keys(updates).length === 0) {
-      return NextResponse.json(
+      return privateJson(
         { error: "შესანახი პარამეტრები არ არის." },
         { status: 400 }
       );
@@ -173,22 +189,45 @@ export async function PUT(request: NextRequest) {
     if (error) {
       console.error("Settings PUT error:", error);
 
-      return NextResponse.json(
+      return privateJson(
         { error: "პარამეტრების შენახვა ვერ მოხერხდა." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({
+    return privateJson({
       success: true,
       settings: data,
     });
   } catch (error) {
     console.error("Settings PUT route error:", error);
 
-    return NextResponse.json(
+    return privateJson(
       { error: "პარამეტრების შენახვა ვერ მოხერხდა." },
       { status: 500 }
     );
   }
+}
+
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
 }

@@ -70,7 +70,7 @@ export async function PATCH(
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
     if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "სერვერის Supabase კონფიგურაცია არასრულია.",
@@ -83,7 +83,7 @@ export async function PATCH(
     const bookingId = id?.trim();
 
     if (!bookingId) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ჯავშნის ID არასწორია.",
@@ -96,7 +96,7 @@ export async function PATCH(
       request.headers.get("authorization");
 
     if (!authorization?.startsWith("Bearer ")) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ავტორიზაცია აუცილებელია.",
@@ -109,7 +109,7 @@ export async function PATCH(
       authorization.slice(7).trim();
 
     if (!accessToken) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ავტორიზაციის token ვერ მოიძებნა.",
@@ -123,7 +123,7 @@ export async function PATCH(
     try {
       body = (await request.json()) as RequestBody;
     } catch {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მოთხოვნის მონაცემები არასწორია.",
@@ -132,13 +132,13 @@ export async function PATCH(
       );
     }
 
-    const newStatus = body.status;
+    const newStatus = body?.status;
 
     if (
       !newStatus ||
       !ALLOWED_STATUSES.includes(newStatus)
     ) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ჯავშნის ახალი სტატუსი არასწორია.",
@@ -171,7 +171,7 @@ export async function PATCH(
         userError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მომხმარებლის ავტორიზაცია ვერ დადასტურდა.",
@@ -185,9 +185,29 @@ export async function PATCH(
       error: profileError,
     } = await supabaseAdmin
       .from("profiles")
-      .select("role")
+      .select("role, is_active")
       .eq("id", userData.user.id)
       .maybeSingle();
+
+    if (
+      !profileError &&
+      (
+        !profile ||
+        profile.is_active !== true ||
+        (
+          userData.user.banned_until &&
+          Date.parse(userData.user.banned_until) > Date.now()
+        )
+      )
+    ) {
+      return privateJson(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      );
+    }
 
     if (profileError) {
       console.error(
@@ -195,7 +215,7 @@ export async function PATCH(
         profileError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "მომხმარებლის როლის შემოწმება ვერ მოხერხდა.",
@@ -211,7 +231,7 @@ export async function PATCH(
       .toLowerCase();
 
     if (!ALLOWED_ROLES.includes(role)) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -250,7 +270,7 @@ export async function PATCH(
         bookingLoadError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ჯავშნის ჩატვირთვა ვერ მოხერხდა.",
@@ -263,7 +283,7 @@ export async function PATCH(
       bookingData as BookingRecord | null;
 
     if (!booking) {
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error: "ჯავშანი ვერ მოიძებნა.",
@@ -291,7 +311,7 @@ export async function PATCH(
         settingsError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -329,7 +349,7 @@ export async function PATCH(
         updateError
       );
 
-      return NextResponse.json(
+      return privateJson(
         {
           success: false,
           error:
@@ -435,7 +455,7 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: true,
         booking: updatedBooking,
@@ -450,7 +470,7 @@ export async function PATCH(
       error
     );
 
-    return NextResponse.json(
+    return privateJson(
       {
         success: false,
         error:
@@ -723,4 +743,26 @@ function escapeHtml(value: string) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
+}
+
+function privateJson(
+  body: unknown,
+  init?: ResponseInit
+) {
+  const headers = new Headers(init?.headers);
+
+  headers.set(
+    "Cache-Control",
+    "private, no-store, max-age=0"
+  );
+
+  headers.set(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return NextResponse.json(body, {
+    ...init,
+    headers,
+  });
 }
