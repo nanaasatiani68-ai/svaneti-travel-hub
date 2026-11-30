@@ -9,6 +9,8 @@ type ProviderStatus = "none" | "pending" | "approved" | "suspended";
 
 type Profile = {
   id: string;
+  full_name: string | null;
+  phone: string | null;
   role: string | null;
   can_publish_services: boolean | null;
   provider_status: ProviderStatus | null;
@@ -100,6 +102,8 @@ export default function ProviderRequestPage() {
           `
             id,
             role,
+            full_name,
+            phone,
             can_publish_services,
             provider_status
           `
@@ -171,36 +175,87 @@ export default function ProviderRequestPage() {
     setErrorMessage("");
 
     try {
-      const {
-        data: latestPending,
-        error: pendingError,
-      } = await supabase
-        .from("provider_applications")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("status", "pending")
-        .maybeSingle();
+      const fullName = String(
+        profile?.full_name ?? ""
+      ).trim();
 
-      if (pendingError) {
-        throw pendingError;
-      }
+      const phone = String(
+        profile?.phone ?? ""
+      ).trim();
 
-      if (latestPending) {
+      const phoneDigits = phone.replace(/\D/g, "");
+
+      if (!fullName || fullName.length > 150) {
         throw new Error(
-          "უკვე გაქვს განხილვაში მყოფი მოთხოვნა."
+          "გთხოვ, პროფილში მიუთითო სახელი და გვარი."
         );
       }
 
-      const { error } = await supabase
-        .from("provider_applications")
-        .insert({
-          user_id: userId,
-          status: "pending",
-          message: message.trim() || null,
-        });
+      if (
+        !/^\+?[\d\s().-]+$/.test(phone) ||
+        phoneDigits.length < 7 ||
+        phoneDigits.length > 15
+      ) {
+        throw new Error(
+          "გთხოვ, პროფილში მიუთითო სწორი ტელეფონის ნომერი."
+        );
+      }
 
-      if (error) {
-        throw error;
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !user || user.id !== userId) {
+        throw new Error(
+          "გთხოვ, ხელახლა გაიარო ავტორიზაცია."
+        );
+      }
+
+      if (!user.email_confirmed_at) {
+        throw new Error(
+          "განაცხადის გაგზავნამდე დაადასტურე ელფოსტა."
+        );
+      }
+
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (
+        sessionError ||
+        !session?.access_token ||
+        session.user.id !== user.id
+      ) {
+        throw new Error(
+          "სესია არასწორია ან ვადა გაუვიდა."
+        );
+      }
+
+      const response = await fetch(
+        "/api/provider-applications/submit",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            message: message.trim(),
+          }),
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || result.success !== true) {
+        throw new Error(
+          typeof result.error === "string"
+            ? result.error
+            : "მოთხოვნის გაგზავნა ვერ მოხერხდა."
+        );
       }
 
       setMessage("");
@@ -449,6 +504,37 @@ export default function ProviderRequestPage() {
               მოთხოვნა გააგზავნო.
             </div>
           )}
+
+          <div className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-5">
+            <h3 className="font-black text-sky-950">
+              პარტნიორობის პირობები
+            </h3>
+
+            <div className="mt-3 space-y-2 text-sm text-slate-700">
+              <p>• სახელი და გვარი — სავალდებულო</p>
+              <p>• ტელეფონის ნომერი — სავალდებულო</p>
+              <p>• დადასტურებული ელფოსტა — სავალდებულო</p>
+              <p>• პროფილის ფოტო — არასავალდებულო</p>
+              <p>• ადმინისტრაციის მიერ დამტკიცება — სავალდებულო</p>
+            </div>
+
+            <div className="mt-4 border-t border-sky-200 pt-4 text-sm text-slate-700">
+              <p>
+                სახელი და გვარი: {profile?.full_name || "არ არის მითითებული"}
+              </p>
+
+              <p className="mt-1">
+                ტელეფონი: {profile?.phone || "არ არის მითითებული"}
+              </p>
+            </div>
+
+            <Link
+              href="/profile"
+              className="mt-4 inline-flex rounded-xl bg-white px-4 py-2 font-bold text-sky-700 ring-1 ring-sky-200"
+            >
+              პროფილის შევსება / რედაქტირება
+            </Link>
+          </div>
 
           <form
             onSubmit={submitApplication}
