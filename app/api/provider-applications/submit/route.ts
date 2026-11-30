@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
       error: applicantProfileError,
     } = await supabaseAdmin
       .from("profiles")
-      .select("is_active")
+      .select("is_active, full_name, phone, can_publish_services, provider_status")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -144,6 +144,50 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const fullName = String(
+      applicantProfile.full_name ?? ""
+    ).trim();
+
+    const phone = String(
+      applicantProfile.phone ?? ""
+    ).trim();
+
+    const phoneDigits = phone.replace(/\D/g, "");
+
+    if (!fullName || fullName.length > 150) {
+      return NextResponse.json(
+        {
+          error: "გთხოვ, პროფილში მიუთითო სახელი და გვარი.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !/^\+?[\d\s().-]+$/.test(phone) ||
+      phoneDigits.length < 7 ||
+      phoneDigits.length > 15
+    ) {
+      return NextResponse.json(
+        {
+          error: "გთხოვ, პროფილში მიუთითო სწორი ტელეფონის ნომერი.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      applicantProfile.can_publish_services === true &&
+      applicantProfile.provider_status === "approved"
+    ) {
+      return NextResponse.json(
+        {
+          error: "Provider სტატუსი უკვე დამტკიცებული გაქვს.",
+        },
+        { status: 409 }
+      );
+    }
+
     const body = (await request.json()) as {
       message?: unknown;
     };
@@ -208,6 +252,15 @@ export async function POST(request: NextRequest) {
       })
       .select("id, created_at")
       .single();
+
+    if (insertError?.code === "23505") {
+      return NextResponse.json(
+        {
+          error: "უკვე გაქვს განხილვაში მყოფი მოთხოვნა.",
+        },
+        { status: 409 }
+      );
+    }
 
     if (insertError || !application) {
       console.error(
