@@ -614,6 +614,13 @@ export default function ProviderRequestPage() {
             </Link>
           </div>
 
+          <Link
+            href="/dashboard/legal-consent"
+            className="mt-4 inline-flex rounded-xl bg-sky-50 px-4 py-3 text-sm font-bold text-sky-700"
+          >
+            პლატფორმის წესები და თანხმობის ისტორია
+          </Link>
+
           <form
             onSubmit={submitApplication}
             className="mt-5 space-y-4"
