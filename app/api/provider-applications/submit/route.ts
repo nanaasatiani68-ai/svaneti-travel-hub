@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -68,6 +68,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const {
+      data: applicantProfile,
+      error: applicantProfileError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .select("is_active")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (
+      applicantProfileError ||
+      !applicantProfile ||
+      applicantProfile.is_active !== true ||
+      !user.email_confirmed_at ||
+      (
+        user.banned_until &&
+        Date.parse(user.banned_until) > Date.now()
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Account access restricted." },
+        { status: 403 }
+      );
+    }
+
     /*
      * SITE SETTINGS
      *
@@ -124,7 +149,7 @@ export async function POST(request: NextRequest) {
     };
 
     const message =
-      typeof body.message === "string"
+      typeof body?.message === "string"
         ? body.message.trim().slice(0, 5000)
         : "";
 

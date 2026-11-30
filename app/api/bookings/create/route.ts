@@ -106,6 +106,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      !["string", "number"].includes(typeof body.tourId) ||
+      typeof body.guestName !== "string" ||
+      typeof body.guestEmail !== "string" ||
+      typeof body.guestPhone !== "string" ||
+      typeof body.bookingDate !== "string" ||
+      (
+        body.notes != null &&
+        typeof body.notes !== "string"
+      ) ||
+      body.guestEmail.length > 254
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Invalid booking data.",
+        },
+        { status: 400 }
+      );
+    }
+
     const tourId = body.tourId;
 
     const guestName =
@@ -340,33 +364,87 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let bookingUserId: string | null = null;
-
     const authorization =
       request.headers.get("authorization");
 
-    if (authorization?.startsWith("Bearer ")) {
-      const accessToken =
-        authorization.slice(7).trim();
-
-      if (accessToken) {
-        const {
-          data: userData,
-          error: userError,
-        } = await supabaseAdmin.auth.getUser(
-          accessToken
-        );
-
-        if (userError) {
-          console.error(
-            "Booking user loading error:",
-            userError
-          );
-        } else if (userData.user) {
-          bookingUserId = userData.user.id;
-        }
-      }
+    if (!authorization?.startsWith("Bearer ")) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Please sign in before booking.",
+        },
+        { status: 401 }
+      );
     }
+
+    const accessToken = authorization.slice(7).trim();
+
+    if (!accessToken) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Authentication required.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const {
+      data: { user: bookingUser },
+      error: bookingAuthError,
+    } = await supabaseAdmin.auth.getUser(accessToken);
+
+    if (bookingAuthError || !bookingUser) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Invalid or expired session.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const {
+      data: bookingProfile,
+      error: bookingProfileError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .select("is_active")
+      .eq("id", bookingUser.id)
+      .maybeSingle();
+
+    if (
+      bookingProfileError ||
+      !bookingProfile ||
+      bookingProfile.is_active !== true ||
+      (
+        bookingUser.banned_until &&
+        Date.parse(bookingUser.banned_until) > Date.now()
+      )
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Account access restricted.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (
+      !bookingUser.email_confirmed_at ||
+      bookingUser.email?.trim().toLowerCase() !== guestEmail
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Use your verified account email.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const bookingUserId = bookingUser.id;
 
     // The organizer controls only whether this date is open or closed.
     // We intentionally do not limit the number of bookings or guests per date.
@@ -442,7 +520,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error:
-            `ჯავშნის შენახვა ვერ მოხერხდა: ${bookingError.message}`,
+            `ჯავშნის შენახვა ვერ მოხერხდა: Please try again later.`,
         },
         {
           status: 500,
