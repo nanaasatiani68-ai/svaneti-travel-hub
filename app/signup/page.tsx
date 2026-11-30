@@ -34,8 +34,8 @@ export default function SignupPage() {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMessage("პაროლი უნდა შეიცავდეს მინიმუმ 6 სიმბოლოს.");
+    if (password.length < 12) {
+      setErrorMessage("პაროლი უნდა შეიცავდეს მინიმუმ 12 სიმბოლოს.");
       return;
     }
 
@@ -61,26 +61,6 @@ export default function SignupPage() {
       setErrorMessage(error.message);
       setLoading(false);
       return;
-    }
-
-    if (data.user) {
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .upsert(
-          {
-            id: data.user.id,
-            full_name: fullName.trim(),
-            phone: phone.trim() || null,
-            role: "user",
-          },
-          {
-            onConflict: "id",
-          }
-        );
-
-      if (profileError) {
-        console.error("Profile creation error:", profileError);
-      }
     }
 
     setLoading(false);
@@ -113,7 +93,7 @@ export default function SignupPage() {
           </h1>
 
           <p className="mt-2 text-sm text-slate-500">
-            დარეგისტრირდი Georgia Travel Hub-ზე
+            დარეგისტრირდი Georgia Gateway Hub-ზე
           </p>
         </div>
 
@@ -186,9 +166,9 @@ export default function SignupPage() {
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="მინიმუმ 6 სიმბოლო"
+              placeholder="მინიმუმ 12 სიმბოლო"
               autoComplete="new-password"
-              minLength={6}
+              minLength={12}
               required
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
             />
@@ -205,7 +185,7 @@ export default function SignupPage() {
               onChange={(event) => setConfirmPassword(event.target.value)}
               placeholder="პაროლი კიდევ ერთხელ"
               autoComplete="new-password"
-              minLength={6}
+              minLength={12}
               required
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
             />
