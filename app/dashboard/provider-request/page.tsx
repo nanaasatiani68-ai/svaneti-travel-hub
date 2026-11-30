@@ -56,10 +56,22 @@ export default function ProviderRequestPage() {
     useState<ProviderApplication | null>(null);
 
   const [message, setMessage] = useState("");
+
+  const [acceptAgreement, setAcceptAgreement] =
+    useState(false);
+
+  const [agreementVersion, setAgreementVersion] =
+    useState<string | null>(null);
+
+  const [legalReady, setLegalReady] =
+    useState(false);
   const [notice, setNotice] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
   async function loadPage() {
+    setLegalReady(false);
+    setAcceptAgreement(false);
+    setAgreementVersion(null);
     setLoading(true);
     setNotice("");
     setErrorMessage("");
@@ -146,6 +158,41 @@ export default function ProviderRequestPage() {
       setApplication(
         (applicationData as ProviderApplication | null) ?? null
       );
+
+      const {
+        data: legalDocuments,
+        error: legalError,
+      } = await supabase.rpc(
+        "get_current_legal_documents"
+      );
+
+      if (legalError) {
+        throw new Error(
+          "პარტნიორობის წესების ჩატვირთვა ვერ მოხერხდა."
+        );
+      }
+
+      const agreement = (legalDocuments ?? []).find(
+        (doc: {
+          document_type: string;
+          document_version: string;
+        }) => doc.document_type === "provider_agreement"
+      );
+
+      if (
+        agreement &&
+        agreement.document_version !== "1.0"
+      ) {
+        throw new Error(
+          "პარტნიორობის წესები განახლებულია. განაახლე გვერდი."
+        );
+      }
+
+      setAgreementVersion(
+        agreement?.document_version ?? null
+      );
+
+      setLegalReady(true);
     } catch (error) {
       console.error("Provider request page error:", error);
 
@@ -168,7 +215,21 @@ export default function ProviderRequestPage() {
   ) {
     event.preventDefault();
 
-    if (!userId) return;
+    if (!userId || submitting) return;
+
+    if (!legalReady) {
+      setErrorMessage(
+        "პარტნიორობის პირობები ვერ შემოწმდა."
+      );
+      return;
+    }
+
+    if (agreementVersion && !acceptAgreement) {
+      setErrorMessage(
+        "უნდა დაეთანხმო პარტნიორობის წესებს."
+      );
+      return;
+    }
 
     setSubmitting(true);
     setNotice("");
@@ -231,6 +292,23 @@ export default function ProviderRequestPage() {
         throw new Error(
           "სესია არასწორია ან ვადა გაუვიდა."
         );
+      }
+
+      if (agreementVersion) {
+        const { error: acceptanceError } =
+          await supabase.rpc(
+            "accept_legal_document",
+            {
+              p_document_type: "provider_agreement",
+              p_document_version: agreementVersion,
+            }
+          );
+
+        if (acceptanceError) {
+          throw new Error(
+            "პარტნიორობის წესებზე თანხმობის შენახვა ვერ მოხერხდა."
+          );
+        }
       }
 
       const response = await fetch(
@@ -565,9 +643,60 @@ export default function ProviderRequestPage() {
               </p>
             </div>
 
+            <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
+
+              <div className="flex items-start gap-3">
+                <input
+                  id="provider-agreement"
+                  type="checkbox"
+                  checked={acceptAgreement}
+                  required={Boolean(agreementVersion)}
+                  disabled={!legalReady || !agreementVersion}
+                  onChange={(event) =>
+                    setAcceptAgreement(event.target.checked)
+                  }
+                  className="mt-1 h-5 w-5 accent-sky-600"
+                />
+
+                <label
+                  htmlFor="provider-agreement"
+                  className="text-sm text-slate-700"
+                >
+                  გავეცანი და ვეთანხმები{" "}
+                  <Link
+                    href="/provider-agreement"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-sky-700 underline"
+                  >
+                    პარტნიორობის წესებს / Provider Agreement
+                  </Link>
+                  .
+                </label>
+              </div>
+
+              {legalReady && !agreementVersion && (
+                <p className="mt-3 text-xs text-slate-500">
+                  პარტნიორობის წესები ჯერ სამუშაო ვერსიაა.
+                </p>
+              )}
+
+              {agreementVersion && (
+                <p className="mt-3 text-xs text-slate-500">
+                  დოკუმენტის ვერსია: {agreementVersion}
+                </p>
+              )}
+
+            </div>
+
             <button
               type="submit"
-              disabled={submitting || !canSubmit}
+              disabled={
+                submitting ||
+                !canSubmit ||
+                !legalReady ||
+                (Boolean(agreementVersion) && !acceptAgreement)
+              }
               className="rounded-xl bg-sky-600 px-5 py-3 font-black text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting
