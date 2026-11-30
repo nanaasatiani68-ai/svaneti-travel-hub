@@ -130,6 +130,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const requestId = request.headers
+      .get("Idempotency-Key")
+      ?.trim()
+      .toLowerCase();
+
+    if (
+      !requestId ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Invalid booking request. Please refresh the page.",
+        },
+        { status: 400 }
+      );
+    }
+
     const tourId = body.tourId;
 
     const guestName =
@@ -446,6 +464,69 @@ export async function POST(request: NextRequest) {
 
     const bookingUserId = bookingUser.id;
 
+    async function findExistingBooking() {
+      const { data: existing, error } = await supabaseAdmin
+        .from("bookings")
+        .select("id, tour_id, guest_name, guest_email, guest_phone, booking_date, people, notes")
+        .eq("user_id", bookingUserId)
+        .eq("booking_request_id", requestId)
+        .maybeSingle();
+
+      if (error) {
+        console.error("Booking request lookup failed:", error);
+
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Booking verification unavailable. Please try again.",
+          },
+          { status: 503 }
+        );
+      }
+
+      if (!existing) {
+        return null;
+      }
+
+      if (
+        String(existing.tour_id) !== String(tourId) ||
+        existing.guest_name !== guestName ||
+        existing.guest_email !== guestEmail ||
+        existing.guest_phone !== guestPhone ||
+        existing.booking_date !== bookingDate ||
+        Number(existing.people) !== people ||
+        (existing.notes || null) !== notes
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Booking request conflict.",
+          },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          bookingId: existing.id,
+          duplicateRequest: true,
+        },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
+
+    const existingBooking = await findExistingBooking();
+
+    if (existingBooking) {
+      return existingBooking;
+    }
+
     // The organizer controls only whether this date is open or closed.
     // We intentionally do not limit the number of bookings or guests per date.
     const { data: availabilityRow, error: availabilityError } =
@@ -498,6 +579,7 @@ export async function POST(request: NextRequest) {
       .insert({
         tour_id: tour.id,
         user_id: bookingUserId,
+        booking_request_id: requestId,
         guest_name: guestName,
         guest_email: guestEmail,
         guest_phone: guestPhone,
@@ -511,6 +593,13 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (bookingError) {
+      if (bookingError.code === "23505") {
+        const existing = await findExistingBooking();
+
+        if (existing) {
+          return existing;
+        }
+      }
       console.error(
         "Booking insert error:",
         bookingError

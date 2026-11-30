@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   FormEvent,
@@ -101,6 +101,11 @@ export default function BookTourPage() {
   const [people, setPeople] = useState(1);
   const [notes, setNotes] = useState("");
   const bookingRequestInProgress = useRef(false);
+
+  const bookingRequestKey = useRef<{
+    payload: string;
+    key: string;
+  } | null>(null);
 
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
@@ -584,23 +589,34 @@ export default function BookTourPage() {
         return;
       }
 
+      const payload = JSON.stringify({
+        tourId: tour.id,
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim().toLowerCase(),
+        guestPhone: guestPhone.trim(),
+        bookingDate,
+        people,
+        notes: notes.trim() || null,
+      });
+
+      if (
+        !bookingRequestKey.current ||
+        bookingRequestKey.current.payload !== payload
+      ) {
+        bookingRequestKey.current = {
+          payload,
+          key: crypto.randomUUID(),
+        };
+      }
+
       const response = await fetch("/api/bookings/create", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(session?.access_token
-            ? { Authorization: `Bearer ${session.access_token}` }
-            : {}),
+          Authorization: `Bearer ${session.access_token}`,
+          "Idempotency-Key": bookingRequestKey.current.key,
         },
-        body: JSON.stringify({
-          tourId: tour.id,
-          guestName: guestName.trim(),
-          guestEmail: guestEmail.trim().toLowerCase(),
-          guestPhone: guestPhone.trim(),
-          bookingDate,
-          people,
-          notes: notes.trim() || null,
-        }),
+        body: payload,
       });
 
       const result = (await response.json()) as {
@@ -620,6 +636,7 @@ export default function BookTourPage() {
         console.warn("Booking email warning:", result.emailWarning);
       }
 
+      bookingRequestKey.current = null;
       setSuccess(true);
       setHasBookingForTour(true);
       setBookingDate("");
