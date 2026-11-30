@@ -10,7 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { supabase } from "@/app/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
 import { useLanguage } from "@/app/providers/LanguageProvider";
 import { localizedValue } from "@/app/lib/i18n/localizedValue";
 
@@ -36,6 +36,7 @@ type Transfer = {
 };
 
 export default function BookTransferPage() {
+  const supabase = useMemo(() => createClient(), []);
   const { language } = useLanguage();
   const c = transferBookingCopy[language];
   const params = useParams<{ id: string }>();
@@ -425,7 +426,18 @@ export default function BookTransferPage() {
         error: sessionError,
       } = await supabase.auth.getSession();
 
-      if (sessionError || !session?.access_token) {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (
+        sessionError ||
+        authError ||
+        !user ||
+        !session?.access_token ||
+        session.user.id !== user.id
+      ) {
         throw new Error(
           "გაიარე ავტორიზაცია. / Please sign in."
         );

@@ -10,7 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { supabase } from "@/app/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
 
 type Hotel = {
   id: number | string;
@@ -27,6 +27,7 @@ type Hotel = {
 };
 
 export default function BookHotelPage() {
+  const supabase = useMemo(() => createClient(), []);
   const params = useParams<{ id: string }>();
   const hotelId = params?.id;
 
@@ -334,7 +335,18 @@ export default function BookHotelPage() {
         error: sessionError,
       } = await supabase.auth.getSession();
 
-      if (sessionError || !session?.access_token) {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (
+        sessionError ||
+        authError ||
+        !user ||
+        !session?.access_token ||
+        session.user.id !== user.id
+      ) {
         throw new Error(
           "გაიარე ავტორიზაცია. / Please sign in."
         );
