@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   useCallback,
@@ -539,6 +539,11 @@ export default function DashboardLayout({
     : [];
 
   const profileMenu: MenuItem[] = [
+    {
+      name: "Legal Terms",
+      href: "/dashboard/legal-consent",
+      icon: "📋",
+    },
     {
       name: "Profile",
       href: "/profile",

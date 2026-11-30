@@ -135,6 +135,149 @@ export async function proxy(request: NextRequest) {
       return redirectToLogin();
     }
 
+    const legalConsentPath = "/dashboard/legal-consent";
+
+    const legalExemptRoutes = [
+      legalConsentPath,
+      "/dashboard/bookings",
+      "/dashboard/messages",
+    ];
+
+    const isLegalExemptRoute = legalExemptRoutes.some(
+      (route) => matchesRoute(pathname, route)
+    );
+
+    if (
+      isDashboardRoute &&
+      userId &&
+      !isLegalExemptRoute
+    ) {
+      type LegalVersion = {
+        document_type: string;
+        document_version: string;
+      };
+
+      const {
+        data: legalDocuments,
+        error: legalDocumentsError,
+      } = await supabase.rpc(
+        "get_current_legal_documents"
+      );
+
+      if (
+        legalDocumentsError ||
+        !Array.isArray(legalDocuments)
+      ) {
+        return denyAccess(
+          503,
+          "Legal documents unavailable"
+        );
+      }
+
+      const documents =
+        legalDocuments as LegalVersion[];
+
+      let isProvider = false;
+
+      if (
+        documents.some(
+          (doc) =>
+            doc.document_type === "provider_agreement"
+        )
+      ) {
+        const {
+          data: profile,
+          error: profileError,
+        } = await supabase
+          .from("profiles")
+          .select(
+            "can_publish_services, provider_status, is_active"
+          )
+          .eq("id", userId)
+          .maybeSingle();
+
+        if (
+          profileError ||
+          !profile ||
+          profile.is_active !== true
+        ) {
+          return denyAccess(
+            403,
+            "Account access restricted"
+          );
+        }
+
+        isProvider =
+          profile.can_publish_services === true &&
+          profile.provider_status === "approved";
+      }
+
+      const requiredDocuments = documents.filter(
+        (doc) =>
+          doc.document_type === "terms" ||
+          doc.document_type === "privacy" ||
+          (
+            isProvider &&
+            doc.document_type === "provider_agreement"
+          )
+      );
+
+      if (requiredDocuments.length > 0) {
+        const {
+          data: acceptanceData,
+          error: acceptanceError,
+        } = await supabase.rpc(
+          "get_my_legal_acceptances"
+        );
+
+        if (
+          acceptanceError ||
+          !Array.isArray(acceptanceData)
+        ) {
+          return denyAccess(
+            503,
+            "Legal acceptance verification unavailable"
+          );
+        }
+
+        const acceptances =
+          acceptanceData as LegalVersion[];
+
+        const hasMissingAcceptance =
+          requiredDocuments.some(
+            (doc) =>
+              !acceptances.some(
+                (accepted) =>
+                  accepted.document_type ===
+                    doc.document_type &&
+                  accepted.document_version ===
+                    doc.document_version
+              )
+          );
+
+        if (hasMissingAcceptance) {
+          if (
+            request.method !== "GET" &&
+            request.method !== "HEAD"
+          ) {
+            return denyAccess(
+              403,
+              "Legal acceptance required"
+            );
+          }
+
+          return finalize(
+            NextResponse.redirect(
+              new URL(
+                legalConsentPath,
+                request.url
+              )
+            )
+          );
+        }
+      }
+    }
+
     if (isAdminRoute) {
       const {
         data: isAllowed,
