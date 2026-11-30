@@ -31,6 +31,24 @@ async function authorize(request: NextRequest) {
     error: userError,
   } = await supabase.auth.getUser(token);
 
+  if (!userError && user) {
+    const {
+      data: mfaClaimsData,
+      error: mfaClaimsError,
+    } = await supabase.auth.getClaims(token);
+
+    if (
+      mfaClaimsError ||
+      mfaClaimsData?.claims?.sub !== user.id ||
+      mfaClaimsData?.claims?.aal !== "aal2"
+    ) {
+      return {
+        error: "Two-factor authentication required.",
+        status: 403,
+      };
+    }
+  }
+
   if (userError || !user) {
     return { error: "სესია არასწორია ან ვადა გაუვიდა.", status: 401 };
   }

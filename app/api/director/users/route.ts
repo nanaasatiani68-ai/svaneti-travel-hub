@@ -381,6 +381,35 @@ async function authenticateDirector(request: NextRequest) {
     error: userError,
   } = await supabaseAdmin.auth.getUser(accessToken);
 
+  if (!userError && userData.user) {
+    const {
+      data: mfaClaimsData,
+      error: mfaClaimsError,
+    } = await supabaseAdmin.auth.getClaims(accessToken);
+
+    if (
+      mfaClaimsError ||
+      mfaClaimsData?.claims?.sub !== userData.user.id ||
+      mfaClaimsData?.claims?.aal !== "aal2"
+    ) {
+      return {
+        success: false as const,
+        response: NextResponse.json(
+          {
+            success: false,
+            error: "Two-factor authentication required.",
+          },
+          {
+            status: 403,
+            headers: {
+              "Cache-Control": "private, no-store",
+            },
+          }
+        ),
+      };
+    }
+  }
+
   if (userError || !userData.user) {
     console.error("Director authentication error:", userError);
 
