@@ -45,6 +45,9 @@ export default function ProfilePage() {
     useState<ProfileForm>(emptyProfile);
 
   const [email, setEmail] = useState("");
+
+  const [isProvider, setIsProvider] =
+    useState(false);
   const [currentUserId, setCurrentUserId] = useState("");
 
   const [loading, setLoading] = useState(true);
@@ -117,7 +120,9 @@ export default function ProfilePage() {
             country,
             city,
             bio,
-            avatar_url
+            avatar_url,
+            can_publish_services,
+            provider_status
           `
         )
         .eq("id", user.id)
@@ -146,6 +151,11 @@ export default function ProfilePage() {
         bio: data?.bio || "",
         avatar_url: data?.avatar_url || "",
       };
+
+      setIsProvider(
+        data?.can_publish_services === true &&
+        data?.provider_status === "approved"
+      );
 
       setProfile(loadedProfile);
       setAvatarPreview(loadedProfile.avatar_url);
@@ -433,8 +443,38 @@ export default function ProfilePage() {
       return;
     }
 
-    if (!profile.phone.trim()) {
-      setMessage("ჩაწერე ტელეფონის ნომერი.");
+    const { data: access, error: accessError } =
+      await supabase
+        .from("profiles")
+        .select("can_publish_services, provider_status, is_active")
+        .eq("id", user.id)
+        .single();
+
+    if (accessError || !access || access.is_active !== true) {
+      setMessage("ანგარიშის უფლებების შემოწმება ვერ მოხერხდა.");
+      setMessageType("error");
+      setSaving(false);
+      return;
+    }
+
+    const requiresPhone =
+      access.can_publish_services === true &&
+      access.provider_status === "approved";
+
+    setIsProvider(requiresPhone);
+
+    if (requiresPhone && !profile.phone.trim()) {
+      setMessage("პარტნიორისთვის ტელეფონის ნომერი სავალდებულოა.");
+      setMessageType("error");
+      setSaving(false);
+      return;
+    }
+
+    if (
+      profile.phone.trim() &&
+      !/^\+?[\d\s()-]+$/.test(profile.phone.trim())
+    ) {
+      setMessage("ტელეფონის ნომრის ფორმატი არასწორია.");
       setMessageType("error");
       setSaving(false);
       return;
@@ -533,7 +573,7 @@ export default function ProfilePage() {
             </h1>
 
             <p className="mt-3 text-white/60">
-              შეავსე ინფორმაცია და ატვირთე პროფილის ფოტო.
+              მართე პირადი ინფორმაცია. პროფილის ფოტოს ატვირთვა არასავალდებულოა.
             </p>
           </div>
 
@@ -622,7 +662,7 @@ export default function ProfilePage() {
             </div>
 
             <div className="mt-7 space-y-5">
-              <ProfileField label="პროფილის ფოტო">
+              <ProfileField label="პროფილის ფოტო (არასავალდებულო)">
                 <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 p-5">
                   <input
                     type="file"
@@ -686,19 +726,27 @@ export default function ProfilePage() {
                 />
               </ProfileField>
 
-              <ProfileField label="ტელეფონის ნომერი *">
+              <ProfileField
+                label={
+                  isProvider
+                    ? "ტელეფონის ნომერი *"
+                    : "ტელეფონის ნომერი (არასავალდებულო)"
+                }
+              >
                 <input
                   type="tel"
                   name="phone"
                   value={profile.phone}
                   onChange={updateField}
                   placeholder="+995 5XX XX XX XX"
-                  required
+                  required={isProvider}
                   className="w-full rounded-2xl border border-slate-300 px-4 py-3 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
                 />
 
                 <p className="mt-2 text-xs leading-5 text-slate-500">
-                  ეს ნომერი გამოჩნდება ადმინისთვის და ტურის მომხმარებლისთვის, რათა ორგანიზატორთან დაკავშირება შეძლონ.
+                  {isProvider
+                    ? "საკონტაქტო ნომერი საჭიროა მომსახურებასთან დაკავშირებული კომუნიკაციისთვის."
+                    : "ტელეფონის ნომრის მითითება არასავალდებულოა. დაჯავშნისას შესაძლოა საჭირო გახდეს საკონტაქტო ნომერი."}
                 </p>
               </ProfileField>
 
@@ -731,7 +779,7 @@ export default function ProfilePage() {
                   name="bio"
                   value={profile.bio}
                   onChange={updateField}
-                  placeholder="მოკლედ დაწერე შენი გამოცდილების, მომსახურებისა და ტურების შესახებ..."
+                  placeholder="სურვილის შემთხვევაში დაწერე ინფორმაცია შენ შესახებ..."
                   rows={6}
                   className="w-full resize-none rounded-2xl border border-slate-300 px-4 py-3 outline-none transition focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100"
                 />
