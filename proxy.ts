@@ -144,6 +144,32 @@ export async function proxy(request: NextRequest) {
       if (permissionError || isAllowed !== true) {
         return denyAccess(403, "Access denied");
       }
+
+      const directorOnlyRoutes = [
+        "/admin-v2/analytics",
+        "/admin-v2/users",
+        "/admin-v2/staff",
+        "/admin-v2/payments",
+        "/admin-v2/settings",
+      ];
+
+      const requiresDirector = directorOnlyRoutes.some(
+        (route) => matchesRoute(pathname, route)
+      );
+
+      if (requiresDirector) {
+        const {
+          data: isDirector,
+          error: directorError,
+        } = await supabase.rpc("is_director");
+
+        if (directorError || isDirector !== true) {
+          return denyAccess(
+            403,
+            "Director access required"
+          );
+        }
+      }
     }
 
     return finalize(supabaseResponse);
