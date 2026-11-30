@@ -1,8 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
-import {
-  NextResponse,
-  type NextRequest,
-} from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 function getSupabaseKey() {
   return (
@@ -11,27 +8,90 @@ function getSupabaseKey() {
   );
 }
 
-export async function proxy(
-  request: NextRequest
-) {
+function matchesRoute(pathname: string, route: string) {
+  return (
+    pathname === route ||
+    pathname.startsWith(`${route}/`)
+  );
+}
+
+export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
+  const isAdminRoute =
+    matchesRoute(pathname, "/admin-v2") ||
+    matchesRoute(pathname, "/admin");
+
+  const isDashboardRoute =
+    matchesRoute(pathname, "/dashboard");
+
+  const isProtectedRoute =
+    isAdminRoute || isDashboardRoute;
+
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL;
 
   const supabaseKey = getSupabaseKey();
 
-  if (!supabaseUrl || !supabaseKey) {
-    console.error(
-      "NEXT_PUBLIC_SUPABASE_URL or Supabase public key is missing."
-    );
-
-    return NextResponse.next({
-      request,
-    });
-  }
-
   let supabaseResponse = NextResponse.next({
     request,
   });
+
+  function finalize(response: NextResponse) {
+    if (response !== supabaseResponse) {
+      supabaseResponse.cookies.getAll().forEach(
+        (cookie) => response.cookies.set(cookie)
+      );
+    }
+
+    if (
+      isProtectedRoute ||
+      supabaseResponse.cookies.getAll().length > 0
+    ) {
+      response.headers.set(
+        "Cache-Control",
+        "private, no-store, max-age=0"
+      );
+    }
+
+    return response;
+  }
+
+  function denyAccess(status: number, message: string) {
+    return finalize(
+      new NextResponse(message, {
+        status,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+        },
+      })
+    );
+  }
+
+  function redirectToLogin() {
+    if (
+      request.method !== "GET" &&
+      request.method !== "HEAD"
+    ) {
+      return denyAccess(401, "Authentication required");
+    }
+
+    return finalize(
+      NextResponse.redirect(
+        new URL("/login", request.url)
+      )
+    );
+  }
+
+  if (!supabaseUrl || !supabaseKey) {
+    console.error("Supabase configuration is missing.");
+
+    if (isProtectedRoute) {
+      return denyAccess(503, "Service unavailable");
+    }
+
+    return supabaseResponse;
+  }
 
   const supabase = createServerClient(
     supabaseUrl,
@@ -43,26 +103,16 @@ export async function proxy(
         },
 
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(
-            ({ name, value }) => {
-              request.cookies.set(
-                name,
-                value
-              );
-            }
-          );
+          cookiesToSet.forEach(({ name, value }) => {
+            request.cookies.set(name, value);
+          });
 
-          supabaseResponse =
-            NextResponse.next({
-              request,
-            });
+          supabaseResponse = NextResponse.next({
+            request,
+          });
 
           cookiesToSet.forEach(
-            ({
-              name,
-              value,
-              options,
-            }) => {
+            ({ name, value, options }) => {
               supabaseResponse.cookies.set(
                 name,
                 value,
@@ -76,19 +126,44 @@ export async function proxy(
   );
 
   try {
-    await supabase.auth.getClaims();
-  } catch (error) {
-    console.error(
-      "Supabase auth refresh error:",
-      error
-    );
-  }
+    const { data, error } =
+      await supabase.auth.getClaims();
 
-  return supabaseResponse;
+    const userId = data?.claims?.sub;
+
+    if (isProtectedRoute && (error || !userId)) {
+      return redirectToLogin();
+    }
+
+    if (isAdminRoute) {
+      const {
+        data: isAllowed,
+        error: permissionError,
+      } = await supabase.rpc("is_admin_or_director");
+
+      if (permissionError || isAllowed !== true) {
+        return denyAccess(403, "Access denied");
+      }
+    }
+
+    return finalize(supabaseResponse);
+
+  } catch (error) {
+    console.error("Supabase authentication error:", error);
+
+    if (isProtectedRoute) {
+      return denyAccess(503, "Authentication unavailable");
+    }
+
+    return finalize(supabaseResponse);
+  }
 }
 
 export const config = {
   matcher: [
+    "/dashboard/:path*",
+    "/admin/:path*",
+    "/admin-v2/:path*",
     "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|woff|woff2|ttf)$).*)",
   ],
 };
