@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
-import { supabase } from "@/app/lib/supabase";
+import { createClient } from "@/lib/supabase/client";
 
 type Hotel = {
   id: number | string;
@@ -19,6 +19,7 @@ type Hotel = {
   rooms: number | null;
   phone: string | null;
   status: string | null;
+  rejection_reason: string | null;
   created_at: string | null;
 };
 
@@ -30,6 +31,19 @@ type SortOption =
   | "name";
 
 export default function HotelsPage() {
+  const supabase = useMemo(() => createClient(), []);
+
+  const [statusFilter, setStatusFilter] =
+    useState("all");
+
+  const [updatingId, setUpdatingId] =
+    useState<string | null>(null);
+
+  const [successMessage, setSuccessMessage] =
+    useState("");
+
+  const [actionError, setActionError] =
+    useState("");
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -46,6 +60,32 @@ export default function HotelsPage() {
     setErrorMessage("");
 
     try {
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error("ავტორიზაცია აუცილებელია.");
+      }
+
+      const { data: allowed, error: permissionError } =
+        await supabase.rpc("is_admin_or_director");
+
+      if (permissionError || allowed !== true) {
+        throw new Error("წვდომა შეზღუდულია.");
+      }
+
+      const { data: claims, error: claimsError } =
+        await supabase.auth.getClaims();
+
+      if (
+        claimsError ||
+        claims?.claims?.sub !== authData.user.id ||
+        claims?.claims?.aal !== "aal2"
+      ) {
+        window.location.replace("/admin-mfa");
+        return;
+      }
+
       const { data, error } = await supabase
         .from("hotels")
         .select(
@@ -59,10 +99,11 @@ export default function HotelsPage() {
             rooms,
             phone,
             status,
+            rejection_reason,
             created_at
           `
         )
-        .eq("status", "approved")
+
         .order("created_at", {
           ascending: false,
         });
@@ -94,6 +135,99 @@ export default function HotelsPage() {
     void loadHotels();
   }, []);
 
+  async function moderateHotel(
+    hotel: Hotel,
+    status: "approved" | "rejected"
+  ) {
+    if (updatingId) return;
+
+    let reason: string | null = null;
+
+    if (status === "rejected") {
+      const entered = window.prompt(
+        "მიუთითე სასტუმროს უარყოფის მიზეზი:"
+      );
+
+      if (entered === null) return;
+
+      reason = entered.trim();
+
+      if (reason.length < 5 || reason.length > 1000) {
+        setActionError(
+          "მიზეზი უნდა შეიცავდეს 5-დან 1000 სიმბოლომდე."
+        );
+        return;
+      }
+    } else {
+      if (!window.confirm("დაამტკიცო ეს სასტუმრო?")) {
+        return;
+      }
+    }
+
+    setUpdatingId(String(hotel.id));
+    setActionError("");
+    setSuccessMessage("");
+
+    try {
+      const { data, error } = await supabase.rpc(
+        "moderate_hotel",
+        {
+          p_hotel_id: String(hotel.id),
+          p_expected_status: hotel.status,
+          p_status: status,
+          p_reason: reason,
+        }
+      );
+
+      if (error || data !== true) {
+        throw new Error(
+          "სტატუსი ვერ შეიცვალა. განაახლე გვერდი და სცადე ხელახლა."
+        );
+      }
+
+      setHotels((previous) =>
+        previous.map((item) =>
+          item.id === hotel.id
+            ? {
+                ...item,
+                status,
+                rejection_reason:
+                  status === "rejected" ? reason : null,
+              }
+            : item
+        )
+      );
+
+      setSuccessMessage(
+        status === "approved"
+          ? "სასტუმრო წარმატებით დამტკიცდა."
+          : "სასტუმრო უარყოფილია."
+      );
+
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "მოქმედება ვერ შესრულდა."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  const statusCounts = {
+    all: hotels.length,
+    pending: hotels.filter(
+      (hotel) => hotel.status === "pending"
+    ).length,
+    approved: hotels.filter(
+      (hotel) => hotel.status === "approved"
+    ).length,
+    rejected: hotels.filter(
+      (hotel) => hotel.status === "rejected"
+    ).length,
+  };
+
   const filteredHotels = useMemo(() => {
     const searchValue = search.trim().toLowerCase();
 
@@ -113,6 +247,12 @@ export default function HotelsPage() {
         : Number(minimumRooms);
 
     const result = hotels.filter((hotel) => {
+      if (
+        statusFilter !== "all" &&
+        hotel.status !== statusFilter
+      ) {
+        return false;
+      }
       const name = String(
         hotel.name ?? ""
       ).toLowerCase();
@@ -224,6 +364,7 @@ export default function HotelsPage() {
     maxPrice,
     minimumRooms,
     sortBy,
+    statusFilter,
   ]);
 
   const hasActiveFilters =
@@ -231,7 +372,8 @@ export default function HotelsPage() {
     minPrice.trim() !== "" ||
     maxPrice.trim() !== "" ||
     minimumRooms.trim() !== "" ||
-    sortBy !== "newest";
+    sortBy !== "newest" ||
+    statusFilter !== "all";
 
   function clearFilters() {
     setSearch("");
@@ -239,6 +381,7 @@ export default function HotelsPage() {
     setMaxPrice("");
     setMinimumRooms("");
     setSortBy("newest");
+    setStatusFilter("all");
   }
 
   if (loading) {
@@ -307,7 +450,7 @@ export default function HotelsPage() {
           </p>
 
           <h2 className="mt-3 text-4xl font-black sm:text-5xl">
-            ყველა სასტუმრო
+            სასტუმროების მართვა
           </h2>
 
           <p className="mt-4 max-w-2xl leading-7 text-white/60">
@@ -428,6 +571,45 @@ export default function HotelsPage() {
 
       <section className="px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl">
+          <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {([
+              ["all", "ყველა", statusCounts.all],
+              ["pending", "მოლოდინში", statusCounts.pending],
+              ["approved", "დამტკიცებული", statusCounts.approved],
+              ["rejected", "უარყოფილი", statusCounts.rejected],
+            ] as const).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setStatusFilter(value)}
+                className={`rounded-2xl border p-5 text-left ${
+                  statusFilter === value
+                    ? "border-cyan-400 bg-cyan-500/20"
+                    : "border-white/10 bg-white/5"
+                }`}
+              >
+                <p className="text-sm text-white/60">
+                  {label}
+                </p>
+                <p className="mt-2 text-3xl font-black">
+                  {count}
+                </p>
+              </button>
+            ))}
+          </div>
+
+          {successMessage && (
+            <div className="mb-5 rounded-2xl bg-emerald-500/20 p-4 text-emerald-200">
+              {successMessage}
+            </div>
+          )}
+
+          {actionError && (
+            <div className="mb-5 rounded-2xl bg-red-500/20 p-4 text-red-200">
+              {actionError}
+            </div>
+          )}
+
           {errorMessage && (
             <ErrorState
               message={errorMessage}
@@ -437,8 +619,8 @@ export default function HotelsPage() {
 
           {!errorMessage && hotels.length === 0 && (
             <EmptyState
-              title="დამტკიცებული სასტუმროები ჯერ არ არის"
-              description="ახალი სასტუმროები აქ გამოჩნდება ადმინისტრატორის მიერ დამტკიცების შემდეგ."
+              title="სასტუმროები ჯერ არ არის"
+              description="ახალი სასტუმროები აქ გამოჩნდება დამატების შემდეგ."
               showClearButton={false}
               onClear={clearFilters}
             />
@@ -482,8 +664,20 @@ export default function HotelsPage() {
 
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-transparent to-transparent" />
 
-                      <span className="absolute left-4 top-4 rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-white shadow-lg">
-                        ხელმისაწვდომია
+                      <span className={`absolute left-4 top-4 rounded-full px-3 py-1 text-xs font-bold text-white shadow-lg ${
+                        hotel.status === "approved"
+                          ? "bg-emerald-600"
+                          : hotel.status === "rejected"
+                            ? "bg-red-600"
+                            : "bg-amber-600"
+                      }`}>
+                        {hotel.status === "approved"
+                          ? "დამტკიცებული"
+                          : hotel.status === "rejected"
+                            ? "უარყოფილი"
+                            : hotel.status === "pending"
+                              ? "მოლოდინში"
+                              : "უცნობი სტატუსი"}
                       </span>
 
                       <div className="absolute bottom-4 left-4 right-4">
@@ -544,12 +738,54 @@ export default function HotelsPage() {
                           </p>
                         </div>
 
-                        <Link
-                          href={`/book-hotel/${hotel.id}`}
-                          className="inline-flex shrink-0 items-center justify-center rounded-2xl bg-emerald-500 px-5 py-3 font-bold text-white transition hover:bg-emerald-600"
-                        >
-                          ნახვა და დაჯავშნა
-                        </Link>
+                        {hotel.status === "approved" && (
+                          <Link
+                            href={`/book-hotel/${hotel.id}`}
+                            className="rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold"
+                          >
+                            ნახვა
+                          </Link>
+                        )}
+                      </div>
+
+                      {hotel.rejection_reason && (
+                        <div className="mt-4 rounded-xl bg-red-500/15 p-4 text-sm text-red-200">
+                          უარყოფის მიზეზი: {hotel.rejection_reason}
+                        </div>
+                      )}
+
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        {hotel.status !== "approved" && (
+                          <button
+                            type="button"
+                            disabled={updatingId !== null}
+                            onClick={() =>
+                              void moderateHotel(hotel, "approved")
+                            }
+                            className="rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                          >
+                            დამტკიცება
+                          </button>
+                        )}
+
+                        {hotel.status !== "rejected" && (
+                          <button
+                            type="button"
+                            disabled={updatingId !== null}
+                            onClick={() =>
+                              void moderateHotel(hotel, "rejected")
+                            }
+                            className="rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-40"
+                          >
+                            უარყოფა
+                          </button>
+                        )}
+
+                        {updatingId === String(hotel.id) && (
+                          <p className="text-sm text-amber-300">
+                            ინახება...
+                          </p>
+                        )}
                       </div>
                     </div>
                   </article>
