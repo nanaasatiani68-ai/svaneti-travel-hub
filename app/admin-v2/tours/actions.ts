@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { requireTourAdminClient } from "@/lib/supabase/require-tour-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 function getTourId(formData: FormData): string | null {
@@ -14,7 +14,7 @@ function getTourId(formData: FormData): string | null {
 
   const tourId = value.trim();
 
-  return tourId.length > 0 ? tourId : null;
+  return /^[1-9]\d{0,18}$/.test(tourId) ? tourId : null;
 }
 
 function getRejectionReason(formData: FormData): string | null {
@@ -29,57 +29,14 @@ function getRejectionReason(formData: FormData): string | null {
   return rejectionReason.length > 0 ? rejectionReason : null;
 }
 
-async function requireAdmin() {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    return {
-      allowed: false,
-      message: "ადმინისტრატორის ავტორიზაცია ვერ მოიძებნა.",
-    };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) {
-    return {
-      allowed: false,
-      message: "ადმინისტრატორის პროფილი ვერ მოიძებნა.",
-    };
-  }
-
-  const role = String(profile.role ?? "")
-    .trim()
-    .toLowerCase();
-
-  if (role !== "admin" && role !== "director") {
-    return {
-      allowed: false,
-      message: "ტურის მართვის უფლება არ გაქვს.",
-    };
-  }
-
-  return {
-    allowed: true,
-    message: "",
-  };
-}
-
-function refreshPages() {
+function refreshPages(tourId: string) {
   revalidatePath("/admin-v2");
   revalidatePath("/admin-v2/tours");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/my-tours");
   revalidatePath("/tours");
+  revalidatePath(`/admin-v2/tours/${tourId}`);
+  revalidatePath(`/book-tour/${tourId}`);
   revalidatePath("/");
 }
 
@@ -90,15 +47,7 @@ export async function approveTour(formData: FormData): Promise<void> {
     redirect("/admin-v2/tours?error=missing-tour-id");
   }
 
-  const authorization = await requireAdmin();
-
-  if (!authorization.allowed) {
-    redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(
-        authorization.message
-      )}`
-    );
-  }
+  await requireTourAdminClient();
 
   const adminSupabase = createAdminClient();
 
@@ -116,7 +65,7 @@ export async function approveTour(formData: FormData): Promise<void> {
     console.error("Approve tour error:", error);
 
     redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(error.message)}`
+      `/admin-v2/tours?error=operation-failed`
     );
   }
 
@@ -124,7 +73,7 @@ export async function approveTour(formData: FormData): Promise<void> {
     redirect("/admin-v2/tours?error=tour-not-found");
   }
 
-  refreshPages();
+  refreshPages(tourId);
   redirect("/admin-v2/tours?success=approved");
 }
 
@@ -160,15 +109,7 @@ export async function rejectTour(formData: FormData): Promise<void> {
     );
   }
 
-  const authorization = await requireAdmin();
-
-  if (!authorization.allowed) {
-    redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(
-        authorization.message
-      )}`
-    );
-  }
+  await requireTourAdminClient();
 
   const adminSupabase = createAdminClient();
 
@@ -186,7 +127,7 @@ export async function rejectTour(formData: FormData): Promise<void> {
     console.error("Reject tour error:", error);
 
     redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(error.message)}`
+      `/admin-v2/tours?error=operation-failed`
     );
   }
 
@@ -194,7 +135,7 @@ export async function rejectTour(formData: FormData): Promise<void> {
     redirect("/admin-v2/tours?error=tour-not-found");
   }
 
-  refreshPages();
+  refreshPages(tourId);
   redirect("/admin-v2/tours?success=rejected");
 }
 
@@ -205,15 +146,7 @@ export async function deleteTour(formData: FormData): Promise<void> {
     redirect("/admin-v2/tours?error=missing-tour-id");
   }
 
-  const authorization = await requireAdmin();
-
-  if (!authorization.allowed) {
-    redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(
-        authorization.message
-      )}`
-    );
-  }
+  await requireTourAdminClient();
 
   const adminSupabase = createAdminClient();
 
@@ -227,7 +160,7 @@ export async function deleteTour(formData: FormData): Promise<void> {
     console.error("Delete tour error:", error);
 
     redirect(
-      `/admin-v2/tours?error=${encodeURIComponent(error.message)}`
+      `/admin-v2/tours?error=operation-failed`
     );
   }
 
@@ -235,6 +168,6 @@ export async function deleteTour(formData: FormData): Promise<void> {
     redirect("/admin-v2/tours?error=tour-not-found");
   }
 
-  refreshPages();
+  refreshPages(tourId);
   redirect("/admin-v2/tours?success=deleted");
 }

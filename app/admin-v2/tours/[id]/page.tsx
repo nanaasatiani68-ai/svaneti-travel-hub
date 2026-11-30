@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { notFound } from "next/navigation";
+import { approveTour } from "../actions";
+import RejectTourForm from "../RejectTourForm";
+import { requireTourAdminClient } from "@/lib/supabase/require-tour-admin";
 
 type TourDetailsPageProps = {
   params: Promise<{
@@ -84,7 +85,7 @@ export default async function TourDetailsPage({
     notFound();
   }
 
-  const supabase = await createClient();
+  const supabase = await requireTourAdminClient();
 
   // ტურის წამოღება
   const { data: tourData, error: tourError } = await supabase
@@ -126,52 +127,6 @@ export default async function TourDetailsPage({
     }
 
     owner = profileData as Profile | null;
-  }
-
-  async function approveTour() {
-    "use server";
-
-    const supabase = await createClient();
-
-    const { error } = await supabase
-      .from("tours")
-      .update({
-        status: "approved",
-        approved_at: new Date().toISOString(),
-      })
-      .eq("id", tourId);
-
-    if (error) {
-      console.error("Approve tour error:", error);
-      redirect(`/admin-v2/tours/${tourId}?error=approve`);
-    }
-
-    revalidatePath("/admin-v2/tours");
-    revalidatePath(`/admin-v2/tours/${tourId}`);
-    redirect(`/admin-v2/tours/${tourId}`);
-  }
-
-  async function rejectTour() {
-    "use server";
-
-    const supabase = await createClient();
-
-    const { error } = await supabase
-      .from("tours")
-      .update({
-        status: "rejected",
-        approved_at: null,
-      })
-      .eq("id", tourId);
-
-    if (error) {
-      console.error("Reject tour error:", error);
-      redirect(`/admin-v2/tours/${tourId}?error=reject`);
-    }
-
-    revalidatePath("/admin-v2/tours");
-    revalidatePath(`/admin-v2/tours/${tourId}`);
-    redirect(`/admin-v2/tours/${tourId}`);
   }
 
   return (
@@ -417,6 +372,11 @@ export default async function TourDetailsPage({
               <div className="space-y-3">
                 {tour.status !== "approved" && (
                   <form action={approveTour}>
+                    <input
+                      type="hidden"
+                      name="tourId"
+                      value={String(tour.id)}
+                    />
                     <button
                       type="submit"
                       className="w-full rounded-2xl bg-emerald-500 px-5 py-4 text-lg font-bold text-white shadow-md transition hover:bg-emerald-600"
@@ -427,14 +387,7 @@ export default async function TourDetailsPage({
                 )}
 
                 {tour.status !== "rejected" && (
-                  <form action={rejectTour}>
-                    <button
-                      type="submit"
-                      className="w-full rounded-2xl bg-red-500 px-5 py-4 text-lg font-bold text-white shadow-md transition hover:bg-red-600"
-                    >
-                      ✕ Reject Tour
-                    </button>
-                  </form>
+                  <RejectTourForm tourId={String(tour.id)} />
                 )}
 
                 <Link

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireTourAdminClient } from "@/lib/supabase/require-tour-admin";
 import { approveTour } from "./actions";
 import RejectTourForm from "./RejectTourForm";
 import DeleteTourButton from "./DeleteTourButton";
@@ -57,7 +57,7 @@ export default async function AdminToursPage({
 }: AdminToursPageProps) {
   const params = searchParams ? await searchParams : {};
 
-  const supabase = await createClient();
+  const supabase = await requireTourAdminClient();
 
   async function toggleTourBadge(formData: FormData) {
     "use server";
@@ -83,7 +83,7 @@ export default async function AdminToursPage({
       return;
     }
 
-    const serverSupabase = await createClient();
+    const serverSupabase = await requireTourAdminClient();
 
     const { error } = await serverSupabase
       .from("tours")
@@ -256,7 +256,7 @@ export default async function AdminToursPage({
             <p className="font-bold">⚠️ მოქმედება ვერ შესრულდა</p>
 
             <p className="mt-2 break-words">
-              {decodeURIComponent(params.error)}
+              {params.error}
             </p>
           </div>
         )}
