@@ -1,104 +1,159 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+﻿import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type VisitBody = {
-  visitorId?: string;
-  path?: string;
-  referrer?: string | null;
-};
+function respond(
+  body: unknown,
+  status: number
+) {
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    const origin = request.headers.get("origin");
 
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
-        { success: false, error: "Analytics configuration is missing." },
-        { status: 500 }
+    const allowedOrigins = new Set([
+      request.nextUrl.origin,
+      "https://georgiagatewayhub.com",
+      "https://www.georgiagatewayhub.com",
+    ]);
+
+    if (
+      request.headers.get("sec-fetch-site") === "cross-site" ||
+      (origin && !allowedOrigins.has(origin))
+    ) {
+      return respond(
+        { success: false, error: "Access denied." },
+        403
       );
     }
 
-    let body: VisitBody;
+    const raw = await request.text();
+
+    if (raw.length > 8192) {
+      return respond(
+        { success: false, error: "Request too large." },
+        413
+      );
+    }
+
+    let body;
 
     try {
-      body = (await request.json()) as VisitBody;
+      body = JSON.parse(raw);
     } catch {
-      return NextResponse.json(
+      return respond(
         { success: false, error: "Invalid request." },
-        { status: 400 }
+        400
       );
     }
 
-    const visitorId = String(body.visitorId || "").trim();
-    const path = normalizePath(body.path);
-    const referrer = String(body.referrer || "").trim() || null;
-
-    if (!visitorId || visitorId.length > 100) {
-      return NextResponse.json(
-        { success: false, error: "Invalid visitor ID." },
-        { status: 400 }
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      typeof body.visitorId !== "string" ||
+      typeof body.path !== "string"
+    ) {
+      return respond(
+        { success: false, error: "Invalid visit data." },
+        400
       );
     }
 
-    const userAgent = request.headers.get("user-agent")?.slice(0, 500) || null;
+    const visitorId = body.visitorId.trim();
+    const path = body.path.trim().split(/[?#]/)[0];
+
+    if (
+      !visitorId ||
+      visitorId.length > 100 ||
+      !path.startsWith("/") ||
+      path.startsWith("//") ||
+      path.length > 500 ||
+      /[\x00-\x1f\x7f]/.test(path)
+    ) {
+      return respond(
+        { success: false, error: "Invalid visit data." },
+        400
+      );
+    }
+
+    let referrer: string | null = null;
+
+    if (
+      typeof body.referrer === "string" &&
+      body.referrer.length <= 2048
+    ) {
+      try {
+        const url = new URL(body.referrer);
+
+        if (
+          url.protocol === "https:" ||
+          url.protocol === "http:"
+        ) {
+          referrer = url.origin.slice(0, 500);
+        }
+      } catch {
+        referrer = null;
+      }
+    }
+
+    const countryHeader = request.headers
+      .get("x-vercel-ip-country")
+      ?.toUpperCase();
+
     const country =
-      request.headers.get("x-vercel-ip-country") ||
-      request.headers.get("cf-ipcountry") ||
-      null;
-    const city = request.headers.get("x-vercel-ip-city") || null;
+      countryHeader && /^[A-Z]{2}$/.test(countryHeader)
+        ? countryHeader
+        : null;
 
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
+    const city =
+      request.headers.get("x-vercel-ip-city")
+        ?.slice(0, 150) || null;
 
-    const { error } = await supabaseAdmin.from("site_visits").insert({
-      visitor_id: visitorId,
-      path,
-      referrer,
-      user_agent: userAgent,
-      country,
-      city,
-    });
+    const userAgent =
+      request.headers.get("user-agent")
+        ?.slice(0, 500) || null;
+
+    const supabaseAdmin = createAdminClient();
+
+    const { error } = await supabaseAdmin
+      .from("site_visits")
+      .insert({
+        visitor_id: visitorId,
+        path,
+        referrer,
+        user_agent: userAgent,
+        country,
+        city,
+      });
 
     if (error) {
-      console.error("Site visit insert error:", error);
+      console.error("Analytics insert failed:", error.code);
 
-      return NextResponse.json(
-        { success: false, error: error.message },
-        { status: 500 }
+      return respond(
+        { success: false, error: "Analytics unavailable." },
+        500
       );
     }
 
-    return NextResponse.json({ success: true }, { status: 201 });
-  } catch (error: unknown) {
-    console.error("Visit tracking route error:", error);
+    return respond({ success: true }, 201);
 
-    return NextResponse.json(
-      {
-        success: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unknown analytics error.",
-      },
-      { status: 500 }
+  } catch {
+    console.error("Analytics request failed.");
+
+    return respond(
+      { success: false, error: "Analytics unavailable." },
+      500
     );
   }
-}
-
-function normalizePath(value: string | undefined) {
-  const path = String(value || "/").trim();
-
-  if (!path.startsWith("/")) {
-    return "/";
-  }
-
-  return path.slice(0, 500);
 }
